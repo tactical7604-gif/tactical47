@@ -1484,9 +1484,9 @@ function mtTeam(id, name) {
 function secMetrics(fx) {
   if (fx.lg !== 'eng.1') return '';
   const h = mtTeam(fx.hid, fx.h), a = mtTeam(fx.aid, fx.a);
-  if (!h || !a) return S.mt ? '' : `<section class="card"><div class="card-h"><h3>팀 지표 비교</h3><span class="src">자동 · ${esc(((M.src || [])[0] || {}).name || '')}</span></div><p class="sub">불러오는 중…</p></section>`;
+  if (!h || !a) return S.mt ? '' : `<section class="card"><div class="card-h"><h3>팀 지표 비교</h3><span class="src">자동 · ${esc((((S.mt || {}).src || [])[0] || {}).name || 'ESPN')}</span></div><p class="sub">불러오는 중…</p></section>`;
   const row = (term, label, f, better, d = 2) => { const x = f(h), y = f(a); if (x == null || y == null) return ''; const hb = better && x !== y && (better > 0 ? x > y : x < y), ab = better && x !== y && !hb; return `<tr><td class="n${hb ? ' best' : ''}">${better === 0 ? sg(x) : fx1(x, d)}</td><td class="mid">${term ? T(term, label) : label}</td><td class="n${ab ? ' best' : ''}">${better === 0 ? sg(y) : fx1(y, d)}</td></tr>`; };
-  return `<section class="card"><div class="card-h"><h3>팀 지표 비교 <span class="sub">경기당</span></h3><span class="src">자동 · ${esc(((M.src || [])[0] || {}).name || '')}</span></div>
+  return `<section class="card"><div class="card-h"><h3>팀 지표 비교 <span class="sub">경기당</span></h3><span class="src">자동 · ${esc((((S.mt || {}).src || [])[0] || {}).name || 'ESPN')}</span></div>
     <table class="tbl vs-t"><tr><th class="n">${esc(h.ko)} ${luckTag(h)}</th><th class="mid"></th><th class="n">${esc(a.ko)} ${luckTag(a)}</th></tr>
     ${row('xG', 'xG', t => t.xg / t.mp, 1)}${row('xGA', 'xGA', t => t.xga / t.mp, -1)}${row('xGD', 'xGD', t => t.xgd / t.mp, 1)}
     ${row('npxG', 'npxG', t => t.npxg == null ? null : t.npxg / t.mp, 1)}${row('xPTS', 'xPTS (시즌)', t => t.xpts, 1, 1)}${row('Luck', '운 (승점−xPTS)', t => t.luckPts, 0)}
