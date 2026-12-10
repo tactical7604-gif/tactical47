@@ -1,0 +1,12 @@
+name: espn-probe
+on:
+  push:
+    branches: [espn-metrics-test]
+    paths: ['tools/espn-probe.js', '.github/workflows/espn-probe.yml']
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: node tools/espn-probe.js
