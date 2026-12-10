@@ -5,13 +5,13 @@ const d = new Date(); const season = d.getMonth() >= 6 ? d.getFullYear() : d.get
 const get = async u => { const r = await fetch(u.replace(/^http:/, 'https:'), { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(30000) }); if (!r.ok) throw new Error(r.status + ' ' + u); return r.json(); };
 const names = j => (((j.splits || {}).categories) || []).flatMap(c => (c.stats || []).map(s => s.name + '=' + s.value));
 (async () => {
-  const sb = await get(`${SITE}/scoreboard?dates=${season}0701-${season + 1}0630&limit=500`);
-  const ev = (sb.events || []);
-  const done = ev.filter(e => e.status && e.status.type && e.status.type.completed);
-  console.log('SCOREBOARD events', ev.length, 'completed', done.length, 'first', ev[0] && ev[0].date, 'last', ev[ev.length - 1] && ev[ev.length - 1].date);
+  const sc = await get(`${SITE}/teams/359/schedule?season=${season}`);
+  const ev = (sc.events || []);
+  const done = ev.filter(e => { const st = (e.competitions[0].status || {}).type || {}; return st.completed; });
+  console.log('SCHEDULE events', ev.length, 'completed', done.length, 'keys', Object.keys(ev[0] || {}).join(','));
   const e = done[done.length - 1];
   const c = e.competitions[0];
-  console.log('EVENT', e.id, e.name, c.competitors.map(x => x.id + ' ' + x.homeAway + ' ' + x.score).join(' | '));
+  console.log('EVENT', e.id, e.name, e.date, c.competitors.map(x => x.id + ' ' + x.homeAway + ' ' + JSON.stringify(x.score)).join(' | '));
   const cs = await get(`${CORE}/events/${e.id}/competitions/${e.id}/competitors/${c.competitors[0].id}/statistics`);
   console.log('MATCH STATS', names(cs).join(' '));
   const L = await get(`${CORE}/seasons/${season}/types/1/leaders`);
