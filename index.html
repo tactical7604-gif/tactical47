@@ -411,6 +411,7 @@ details.more summary { font-size: 14px; font-weight: 700; padding: 6px 0; }
 .pf-red { width: 100%; margin-top: 6px; color: var(--bad); }
 .rc { display: inline-block; width: 9px; height: 13px; border-radius: 2px; background: #d61f1f; vertical-align: -2px; box-shadow: 0 0 0 1px rgb(0 0 0 / .15); }
 .red-list { margin-top: 6px; }
+.tb-hint { text-align: center; font-size: 12px; margin: 6px 0 2px; }
 .red-list li { align-items: center; }
 .pf-games { padding: 0 12px; }
 .pg { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto 34px 34px; gap: 8px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--line); }
@@ -2158,15 +2159,16 @@ function redLine() {
   ['home', 'away'].forEach(tm => TB[tm].forEach((p, i) => {
     if (!p.red) return;
     const tn = tm === 'home' ? (t ? t.h : '파랑 팀') : (t ? t.a : '주황 팀'), m = /\d/.test(p.red) ? `<b class="num">${esc(p.red)}</b> ` : '';
-    rows.push(`<li><span><span class="rc" aria-label="레드카드"></span> ${m}${esc(p.nm || p.j || p.n)} 퇴장 <span class="sub">· ${esc(tn)} ${onCount(tm)}명</span></span><button type="button" class="link" data-act="red-undo" data-team="${tm}" data-i="${i}">되돌리기</button></li>`);
+    rows.push(`<li><span><span class="rc" aria-label="레드카드"></span> ${m}${esc(p.nm || p.j || p.n)} 퇴장 <span class="sub">· ${esc(tn)} ${onCount(tm)}명</span></span><button type="button" class="link" data-act="red-undo" data-team="${tm}" data-i="${i}">퇴장 취소</button></li>`);
   }));
   return rows.length ? `<ul class="list red-list">${rows.join('')}</ul>` : '';
 }
 function toggleRed(team, i) {
   const p = TB[team] && TB[team][i]; if (!p) return;
+  const pre = tbState();
   if (p.red) { delete p.red; p.redOff = true; toast('퇴장 표시를 지웠어요'); }
   else { const sc = TB.lu && TB.lu.score; p.red = (sc && sc.state === 'in' && sc.clock) || '퇴장'; delete p.redOff; toast(`${p.nm || p.j || p.n} 퇴장 · ${onCount(team)}명`); }
-  saveBoard(); closeSheet(); render();
+  tbRecord(pre); saveBoard(); closeSheet(); render();
 }
 function liveBlock() {
   const lu = TB.lu, t = TB.teams, reds = redLine();
@@ -2247,7 +2249,7 @@ function boardView() {
   const tab = done && S.bdTab === 'avg' ? 'avg' : 'board';
   const seg = done ? `<div class="seg" role="tablist" style="margin-top:8px">${[['board', '전술판'], ['avg', '평균 위치']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-act="bd-tab" data-v="${k}">${l}</button>`).join('')}</div>` : '';
   const liveRow = lu && lu.ok && sc.state === 'in' ? `<div class="live-mv"><button type="button" class="chip${TB.liveMv ? ' on' : ''}" data-act="live-mv">실시간 움직임 ${TB.liveMv ? '켜짐' : '꺼짐'}</button><span class="sub">${TB.liveMv ? (TB.liveAt ? Math.floor(TB.liveAt / 60) + "' 기준 · " : '') + '1분마다 · 기록 위치로 추정' : '켜면 22명이 1분마다 움직여요'}</span></div>` : '';
-  return `<section class="card"><div id="bd-live">${liveBlock()}</div>${head}${seg}${tab === 'avg' ? `<div id="bd-avg">${avgBody()}</div>` : liveRow + '<div id="tb-root"></div>'}</section><div id="bd-stats">${statsCard()}</div><div id="bd-bench">${benchCard()}</div>`;
+  return `<section class="card"><div id="bd-live">${liveBlock()}</div>${head}${seg}${tab === 'avg' ? `<div id="bd-avg">${avgBody()}</div>` : liveRow + '<p class="sub tb-hint">🟥 레드카드는 자동으로 빠져요. 안 빠지면 선수를 꾹 눌러 \'퇴장 처리\'. 잘못 눌렀으면 위 되돌리기를 한 번 누르면 그 한 단계만 돌아가요.</p><div id="tb-root"></div>'}</section><div id="bd-stats">${statsCard()}</div><div id="bd-bench">${benchCard()}</div>`;
 }
 function benchCard() {
   const lu = TB.lu, t = TB.teams;
@@ -2544,7 +2546,7 @@ function mountBoard(root) {
   };
   const undoB = $('#tb-undo', root), redoB = $('#tb-redo', root);
   const updUndo = () => { undoB.classList.toggle('off', !TB.hist.length); redoB.classList.toggle('off', !TB.fut.length); };
-  const stepHist = (from, to) => { if (TB.playing || !from.length) return false; tbApply(from.pop(), to); TB.memoOpen = -1; draw(); renderDrawings(); saveBoard(); updUndo(); return true; };
+  const stepHist = (from, to) => { if (TB.playing || !from.length) return false; const st = from.pop(); tbApply(st, to); TB.memoOpen = -1; draw(); renderDrawings(); saveBoard(); updUndo(); if (st.r) render(); return true; };
   undoB.addEventListener('click', () => { if (!stepHist(TB.hist, TB.fut)) cap.textContent = '더 되돌릴 게 없어요'; });
   redoB.addEventListener('click', () => { if (!stepHist(TB.fut, TB.hist)) cap.textContent = '다시 할 게 없어요'; });
   const HINT = { move: '선수·공을 끌어서 옮기고, 선수를 꾹 누르면 선수 정보 · 오른쪽 보라 번호를 누르면 메모가 보여요', run: '경기장 위에서 끌면 달리기 화살표(실선)', pass: '경기장 위에서 끌면 패스 화살표(점선)', zone: '끌어서 압박할 구역을 그려 보세요', line: '끌어서 화살표 없는 직선을 그어요', pen: '손가락이나 S펜으로 자유롭게 그려요', text: '메모 넣을 곳을 톡 누르세요. 저장하면 오른쪽에 번호만 남고, 번호를 누르면 보여요', erase: '지울 선을 문지르세요 · 메모는 오른쪽 번호를 누르면 지워져요' };
@@ -2717,18 +2719,21 @@ function mountBoard(root) {
 
 /* ---------- undo / redo: every change to drawings (and to positions, when they moved) can be stepped back ---------- */
 const posOf = () => [TB.home.map(q => [q.x, q.y]), TB.away.map(q => [q.x, q.y]), [TB.ball.x, TB.ball.y]];
-function tbState() { return { d: JSON.parse(JSON.stringify(TB.drawings)), p: posOf() }; }
+const redsOf = () => [TB.home.map(q => q.red || ''), TB.away.map(q => q.red || '')];
+function tbState() { return { d: JSON.parse(JSON.stringify(TB.drawings)), p: posOf(), r: redsOf() }; }
 function tbRecord(pre) {
   if (!pre) return;
-  const cur = tbState(), dc = JSON.stringify(pre.d) !== JSON.stringify(cur.d), pc = JSON.stringify(pre.p) !== JSON.stringify(cur.p);
-  if (!dc && !pc) return;
-  TB.hist.push({ d: pre.d, p: pc ? pre.p : null });
+  const cur = tbState(), dc = JSON.stringify(pre.d) !== JSON.stringify(cur.d), pc = JSON.stringify(pre.p) !== JSON.stringify(cur.p), rc = !!pre.r && JSON.stringify(pre.r) !== JSON.stringify(cur.r);
+  if (!dc && !pc && !rc) return;
+  TB.hist.push({ d: pre.d, p: pc ? pre.p : null, r: rc ? pre.r : null });
   if (TB.hist.length > 60) TB.hist.shift();
   TB.fut = [];
 }
 function tbApply(e, to) {
-  to.push({ d: JSON.parse(JSON.stringify(TB.drawings)), p: e.p ? posOf() : null });
+  to.push({ d: JSON.parse(JSON.stringify(TB.drawings)), p: e.p ? posOf() : null, r: e.r ? redsOf() : null });
   TB.drawings = e.d.map(x => ({ ...x }));
+  /* red cards are one step too: undo brings back only the last one you marked or cleared */
+  if (e.r) [['home', e.r[0]], ['away', e.r[1]]].forEach(([tm, rs]) => (rs || []).forEach((r, i) => { const q = TB[tm][i]; if (!q) return; if (r) { q.red = r; delete q.redOff; } else if (q.red) { delete q.red; q.redOff = true; } }));
   if (e.p) {
     e.p[0].forEach(([x, y], i) => { if (TB.home[i]) { TB.home[i].x = x; TB.home[i].y = y; } });
     e.p[1].forEach(([x, y], i) => { if (TB.away[i]) { TB.away[i].x = x; TB.away[i].y = y; } });
@@ -3251,6 +3256,7 @@ function fetchLineupToBoard(fx, force, manual, mode) {
     S.luState = '';
     if (lu && lu.ok) {
       if ((mode === 'live' || mode === 'auto') && TB.lu && TB.lu.ok && TB.lu.fid === fx.id) {
+        if (manual) ['home', 'away'].forEach(tm => TB[tm].forEach(q => { delete q.redOff; }));
         redraw = liveLineup(lu); saveBoard();
         if (manual) toast('점수·교체를 새로 받았어요');
       } else { setBoardMatch(fx, lu); if (manual) toast('선발 라인업을 깔았어요'); }
