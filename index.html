@@ -408,6 +408,10 @@ details.more summary { font-size: 14px; font-weight: 700; padding: 6px 0; }
 .pf-rows b.big { font-size: 24px; color: var(--accent); }
 .pf-rows b small { font-size: 12px; margin-left: 2px; color: var(--muted); font-weight: 500; }
 .pf-edit { width: 100%; margin-top: 4px; }
+.pf-red { width: 100%; margin-top: 6px; color: var(--bad); }
+.rc { display: inline-block; width: 9px; height: 13px; border-radius: 2px; background: #d61f1f; vertical-align: -2px; box-shadow: 0 0 0 1px rgb(0 0 0 / .15); }
+.red-list { margin-top: 6px; }
+.red-list li { align-items: center; }
 .pf-games { padding: 0 12px; }
 .pg { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto 34px 34px; gap: 8px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--line); }
 .pg:last-child { border-bottom: 0; }
@@ -939,7 +943,11 @@ function extractLineup(j) {
     };
   };
   const h = side('home'), a = side('away');
-  return { ok: !!(h && a), h, a, live: liveInfo(j) };
+  /* red cards (a straight red or a second yellow) from the match timeline */
+  const reds = (Array.isArray(j.keyEvents) ? j.keyEvents : []).filter(e => e && /red[ -]?card|second yellow|yellow[ -]?red/i.test(String((e.type && (e.type.text || '')) + ' ' + (e.type && (e.type.type || '')))))
+    .map(e => { const at = ((e.participants || [])[0] || {}).athlete || {}; return { team: String((e.team && e.team.id) || ''), min: (e.clock && e.clock.displayValue) || '', id: athId(at), nm: lastName(at) }; })
+    .filter(r => r.id || r.nm);
+  return { ok: !!(h && a), h, a, live: liveInfo(j), reds };
 }
 async function loadLineup(fx, force) {
   const key = 'c:lu:' + fx.id, hit = DB.get(key);
@@ -1992,7 +2000,14 @@ const F = {
   '442': { 1: [34, 99], 2: [60, 84], 3: [8, 84], 4: [44, 87], 5: [24, 87], 6: [26, 72], 8: [42, 72], 7: [60, 69], 11: [8, 69], 9: [42, 56], 10: [26, 56] },
   '352': { 1: [34, 99], 4: [48, 87], 6: [34, 89], 5: [20, 87], 2: [62, 70], 3: [6, 70], 8: [46, 73], 10: [22, 73], 7: [34, 78], 9: [42, 56], 11: [26, 56] }
 };
-const FNAME = { '433': '4-3-3', '4231': '4-2-3-1', '442': '4-4-2', '352': '3-5-2' };
+const FNAME = { '433': '4-3-3', '4231': '4-2-3-1', '442': '4-4-2', '352': '3-5-2', '441': '4-4-1 (10명)', '432': '4-3-2 (10명)', '531': '5-3-1 (10명)' };
+/* shapes for 10 men after a red card (goalkeeper first, our half at the bottom) */
+const F10 = {
+  '441': [[34, 99], [60, 84], [44, 87], [24, 87], [8, 84], [60, 70], [42, 72], [26, 72], [8, 70], [34, 57]],
+  '432': [[34, 99], [60, 84], [44, 87], [24, 87], [8, 84], [50, 72], [34, 75], [18, 72], [42, 57], [26, 57]],
+  '531': [[34, 99], [62, 83], [48, 87], [34, 89], [20, 87], [6, 83], [48, 72], [34, 75], [20, 72], [34, 58]]
+};
+const shapeList = (team, base) => TB[team].some(p => p.red) ? [...Object.keys(F10), ...base] : base;
 const NUMS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const tpos = (f, team) => NUMS.map(n => { const [x, y] = F[f][n]; return team === 'home' ? { n, x, y } : { n, x: 68 - x, y: 105 - y }; });
 const cl = a => a.map(p => ({ ...p }));
@@ -2100,7 +2115,7 @@ function setBoardMatch(fx, lu) {
 /* bench and substitutions: the player who came on takes the place of the one who went off, wherever he stands now */
 function liveLineup(lu) {
   if (!TB.lu || !lu || !lu.ok) return false;
-  const sig = () => JSON.stringify([TB.home.map(p => [p.id, p.j, p.nm, p.sub]), TB.away.map(p => [p.id, p.j, p.nm, p.sub]), (TB.lu.goals || []).map(g => g.id + g.min)]);
+  const sig = () => JSON.stringify([TB.home.map(p => [p.id, p.j, p.nm, p.sub, p.red]), TB.away.map(p => [p.id, p.j, p.nm, p.sub, p.red]), (TB.lu.goals || []).map(g => g.id + g.min)]);
   const before = sig();
   const L = lu.live || {};
   if (L.h != null || L.state) TB.lu.score = { h: L.h, a: L.a, state: L.state || '', done: !!L.done, clock: L.clock || '', detail: L.detail || '' };
@@ -2113,25 +2128,57 @@ function liveLineup(lu) {
   TB.lu.who = who;
   TB.lu.subs = { h: lu.h.subs || [], a: lu.a.subs || [] };
   TB.lu.at = Date.now();
+  /* red cards: the player leaves the pitch (unless you took the mark off by hand) */
+  TB.lu.reds = (lu.reds || []).map(r => ({ ...r, side: r.team && r.team === aid ? 'a' : r.team && r.team === hid ? 'h' : '' }));
+  const applyReds = () => TB.lu.reds.forEach(r => {
+    const teams = r.side === 'a' ? ['away'] : r.side === 'h' ? ['home'] : ['home', 'away'];
+    teams.forEach(team => { const p = TB[team].find(q => (r.id && q.id === r.id) || (!r.id && r.nm && q.nm === r.nm)); if (p && !p.red && !p.redOff) p.red = r.min || '퇴장'; });
+  });
+  applyReds();
   [['home', lu.h.subs], ['away', lu.a.subs]].forEach(([team, subs]) => (subs || []).forEach(s => {
     if (s.onId && TB[team].some(p => p.id === s.onId)) return;
     const p = TB[team].find(q => (s.offId && q.id === s.offId) || (!s.offId && s.offNm && q.nm === s.offNm && q.j === s.offJ));
-    if (p) { p.id = s.onId; p.j = s.onJ || p.j; p.nm = s.onNm || p.nm; p.sub = s.min || '교체'; }
+    if (p) {
+      p.id = s.onId; p.j = s.onJ || p.j; p.nm = s.onNm || p.nm; p.sub = s.min || '교체';
+      /* a keeper who comes on after a red card goes in goal, not where the field player stood */
+      const bp = ((team === 'home' ? lu.h : lu.a).bench || []).find(b => b.id === s.onId);
+      if (bp && /^G/i.test(String((bp.pos && bp.pos.a) || '')) && TB[team].some(q => q.red && q !== p)) {
+        const gy = team === 'home' ? 99 : 6, k = TB[team].indexOf(p), base = team === 'home' ? TB.realHome : TB.realAway;
+        p.x = 34; p.y = gy; if (base && base[k]) { base[k].x = 34; base[k].y = gy; }
+      }
+    }
   }));
+  applyReds();
   return sig() !== before;
 }
 /* score, clock and who scored: shown above the board */
+const onCount = team => TB[team].filter(p => !p.red).length;
+function redLine() {
+  const t = TB.teams, rows = [];
+  ['home', 'away'].forEach(tm => TB[tm].forEach((p, i) => {
+    if (!p.red) return;
+    const tn = tm === 'home' ? (t ? t.h : '파랑 팀') : (t ? t.a : '주황 팀'), m = /\d/.test(p.red) ? `<b class="num">${esc(p.red)}</b> ` : '';
+    rows.push(`<li><span><span class="rc" aria-label="레드카드"></span> ${m}${esc(p.nm || p.j || p.n)} 퇴장 <span class="sub">· ${esc(tn)} ${onCount(tm)}명</span></span><button type="button" class="link" data-act="red-undo" data-team="${tm}" data-i="${i}">되돌리기</button></li>`);
+  }));
+  return rows.length ? `<ul class="list red-list">${rows.join('')}</ul>` : '';
+}
+function toggleRed(team, i) {
+  const p = TB[team] && TB[team][i]; if (!p) return;
+  if (p.red) { delete p.red; p.redOff = true; toast('퇴장 표시를 지웠어요'); }
+  else { const sc = TB.lu && TB.lu.score; p.red = (sc && sc.state === 'in' && sc.clock) || '퇴장'; delete p.redOff; toast(`${p.nm || p.j || p.n} 퇴장 · ${onCount(team)}명`); }
+  saveBoard(); closeSheet(); render();
+}
 function liveBlock() {
-  const lu = TB.lu, t = TB.teams;
-  if (!lu || !lu.ok || !t) return '';
+  const lu = TB.lu, t = TB.teams, reds = redLine();
+  if (!lu || !lu.ok || !t) return reds;
   const sc = lu.score, goals = lu.goals || [];
-  if (!sc || !(sc.state === 'in' || sc.done || sc.state === 'post')) return '';
+  if (!sc || !(sc.state === 'in' || sc.done || sc.state === 'post')) return reds;
   const dot = c => `<i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${c};border:1px solid var(--line);vertical-align:-1px"></i>`;
   const clock = sc.done || sc.state === 'post' ? '경기 끝' : /^HT$/i.test(sc.detail) ? '하프타임' : 'LIVE ' + (sc.clock || '');
   const who = g => g.side === 'h' ? t.h : g.side === 'a' ? t.a : '';
   return `<div class="score-row"><span class="sr-team">${dot(t.hc)} ${esc(t.h)}</span><b class="num sr-score">${sc.h == null ? '-' : sc.h} : ${sc.a == null ? '-' : sc.a}</b><span class="sr-team" style="justify-content:flex-end">${esc(t.a)} ${dot(t.ac)}</span></div>
     <p class="sub" style="text-align:center">${sc.done || sc.state === 'post' ? esc(clock) : `<span class="tag live">${esc(clock)}</span>`}${lu.at ? ` · ${kst(lu.at).t} 기준` : ''}</p>
-    ${goals.length ? `<ul class="goals">${goals.map(g => `<li><span>⚽ <b class="num">${esc(g.min)}</b> ${esc(g.nm || '?')}${g.og ? ' <span class="sub">(자책골)</span>' : g.pen ? ' <span class="sub">(PK)</span>' : ''}${g.ast ? ` <span class="sub">도움 ${esc(g.ast)}</span>` : ''}</span><span class="sub">${esc(who(g))}</span></li>`).join('')}</ul>` : ''}`;
+    ${goals.length ? `<ul class="goals">${goals.map(g => `<li><span>⚽ <b class="num">${esc(g.min)}</b> ${esc(g.nm || '?')}${g.og ? ' <span class="sub">(자책골)</span>' : g.pen ? ' <span class="sub">(PK)</span>' : ''}${g.ast ? ` <span class="sub">도움 ${esc(g.ast)}</span>` : ''}</span><span class="sub">${esc(who(g))}</span></li>`).join('')}</ul>` : ''}${reds}`;
 }
 function clearBoardNames() {
   TB.teams = null; TB.lu = null; TB.realHome = TB.realAway = null;
@@ -2143,6 +2190,17 @@ function clearBoardNames() {
 const hasNames = team => TB[team].some(p => p.nm);
 function placeTeam(team, f) {
   if (f === 'real') { const src = team === 'home' ? TB.realHome : TB.realAway; if (src) TB[team].forEach((p, i) => { p.x = src[i].x; p.y = src[i].y; }); return; }
+  const act = TB[team].map((p, i) => i).filter(i => !TB[team][i].red);
+  if (act.length < TB[team].length) {
+    /* after a red card: the players left go to the nearest spots of the chosen shape */
+    const raw = F[f] ? Object.values(F[f]) : F10[f]; if (!raw) return;
+    const tg = raw.map(([x, y]) => team === 'home' ? { x, y } : { x: 68 - x, y: 105 - y }), pr = [];
+    act.forEach(i => tg.forEach((q, j) => pr.push([(TB[team][i].x - q.x) ** 2 + (TB[team][i].y - q.y) ** 2, i, j])));
+    pr.sort((u, v) => u[0] - v[0] || u[1] - v[1] || u[2] - v[2]);
+    const uP = new Set(), uT = new Set();
+    pr.forEach(([, i, j]) => { if (uP.has(i) || uT.has(j)) return; uP.add(i); uT.add(j); TB[team][i].x = tg[j].x; TB[team][i].y = tg[j].y; });
+    return;
+  }
   if (!F[f]) return;
   const target = tpos(f, team);
   if (!hasNames(team)) { TB[team].forEach((p, i) => { p.x = target[i].x; p.y = target[i].y; }); return; }
@@ -2166,6 +2224,7 @@ function editPlayer(team, i) {
     <div class="sh-body">
       <label class="field">등번호<input id="pl-j" inputmode="numeric" maxlength="3" value="${esc(p.j || p.n)}"></label>
       <label class="field">이름<input id="pl-nm" maxlength="16" value="${esc(p.nm || '')}" placeholder="예: 손흥민"></label>
+      <button type="button" class="btn pf-red" data-act="pl-red">${p.red ? '퇴장 표시 지우기' : '🟥 퇴장 처리 (경기장에서 빼기)'}</button>
     </div>
     <div class="sh-foot"><button type="button" class="btn" data-act="sheet-close">취소</button><button type="button" class="btn pri" data-act="pl-save">저장</button></div>`);
 }
@@ -2398,7 +2457,7 @@ function mountBoard(root) {
   const t = TB.teams, C = t || DEF_C, lu = TB.lu;
   const opt = (sel, list, realName, hasReal) => (hasReal ? `<option value="real"${sel === 'real' ? ' selected' : ''}>실제${realName ? ' ' + esc(realName) : ''}</option>` : '') + list.map(v => `<option value="${v}"${v === sel ? ' selected' : ''}>${FNAME[v]}</option>`).join('');
   root.innerHTML = `<div class="tb-wrap">
-    <div class="tb-sel"><label>${t ? esc(t.h) + ' (아래)' : '우리 팀 (파랑)'}<select id="tb-hf">${opt(TB.hf, ['433', '4231', '442', '352'], lu && lu.hfName, !!TB.realHome)}</select></label><label>${t ? esc(t.a) + ' (위)' : '상대 팀 (주황)'}<select id="tb-af">${opt(TB.af, ['442', '433', '4231', '352'], lu && lu.afName, !!TB.realAway)}</select></label></div>
+    <div class="tb-sel"><label>${t ? esc(t.h) + ' (아래)' : '우리 팀 (파랑)'}<select id="tb-hf">${opt(TB.hf, shapeList('home', ['433', '4231', '442', '352']), lu && lu.hfName, !!TB.realHome)}</select></label><label>${t ? esc(t.a) + ' (위)' : '상대 팀 (주황)'}<select id="tb-af">${opt(TB.af, shapeList('away', ['442', '433', '4231', '352']), lu && lu.afName, !!TB.realAway)}</select></label></div>
     <div class="tb-hist"><button type="button" id="tb-undo" aria-label="직전으로 되돌리기">${ICO('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>')}<span>되돌리기</span></button><button type="button" id="tb-redo" aria-label="다시하기">${ICO('<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>')}<span>다시하기</span></button></div>
     <div class="tb-tools" id="tb-tools">${TOOLS.map(([k, l, ic]) => `<button type="button" class="tb-tool${TB.tool === k ? ' on' : ''}" data-tool="${k}" aria-label="${l}">${ic}<span>${l}</span></button>`).join('')}</div>
     <div class="tb-style" id="tb-style"${STYLED.includes(TB.tool) ? '' : ' hidden'}>
@@ -2430,6 +2489,7 @@ function mountBoard(root) {
     const g = document.createElementNS(NS, 'g');
     const fill = team === 'home' ? C.hc : C.ac, ink = team === 'home' ? C.hk : C.ak, lab = String(p.j || p.n);
     g.setAttribute('class', 'pl'); g.setAttribute('data-team', team); g.setAttribute('data-i', i);
+    if (p.red) g.setAttribute('display', 'none');
     g.innerHTML = '<circle r="4.4" fill="transparent"></circle><circle r="3" fill="' + fill + '" stroke="#ffffff" stroke-width=".5"></circle>'
       + '<text text-anchor="middle" dominant-baseline="central" font-size="' + (lab.length > 2 ? 2.3 : 2.9) + '" font-weight="700" fill="' + ink + '" style="pointer-events:none">' + esc(lab) + '</text>'
       + (p.id && scored[p.id] ? '<circle cx="-2.7" cy="-2.7" r="1.35" fill="' + (scored[p.id].n ? '#ffffff' : '#ef4444') + '" stroke="#111111" stroke-width=".3"></circle><circle cx="-2.7" cy="-2.7" r=".5" fill="#111111"></circle>' + ((scored[p.id].n + scored[p.id].og) > 1 ? '<text x="-2.7" y="-4.7" text-anchor="middle" font-size="1.8" font-weight="700" fill="#ffffff" stroke="rgba(0,0,0,.6)" stroke-width=".4" paint-order="stroke" style="pointer-events:none">×' + (scored[p.id].n + scored[p.id].og) + '</text>' : '') : '')
@@ -2496,9 +2556,9 @@ function mountBoard(root) {
       let hit = null, bd = Infinity;
       const near = (cur, el, r, team, i) => { const d = Math.hypot(cur.x - p.x, cur.y - p.y); if (d <= r && d < bd) { bd = d; hit = { cur, el, team, i }; } };
       near(TB.ball, ball, 2.8, null, -1);
-      ['home', 'away'].forEach(tm => TB[tm].forEach((q, i) => near(q, els[tm][i], 4.4, tm, i)));
+      ['home', 'away'].forEach(tm => TB[tm].forEach((q, i) => { if (!q.red) near(q, els[tm][i], 4.4, tm, i); }));
       if (!hit) ['home', 'away'].forEach(tm => TB[tm].forEach((q, i) => {
-        if (!q.nm) return;
+        if (!q.nm || q.red) return;
         const ly = q.y + (tm === 'home' ? 5.2 : -5.1), hw = Math.min(11, String(q.nm).length) * 0.66 + 0.9, d = Math.abs(p.y - ly);
         if (Math.abs(p.x - q.x) <= hw && d <= 1.9 && d < bd) { bd = d; hit = { cur: q, el: els[tm][i], team: tm, i }; }
       }));
@@ -2991,7 +3051,8 @@ function pfJoined() {
 /* ---------- tab: 프로필 ---------- */
 function pfProfileTab() {
   const P = S.pf, A = P.ath, SS = P.ss || {}, t = TB.teams || {};
-  const edit = P.i >= 0 && P.team ? '<button type="button" class="btn pf-edit" data-act="pf-edit">전술판에 보이는 이름·번호 고치기</button>' : '';
+  const pRed = P.i >= 0 && P.team && TB[P.team] && TB[P.team][P.i] ? TB[P.team][P.i].red : '';
+  const edit = P.i >= 0 && P.team ? '<button type="button" class="btn pf-edit" data-act="pf-edit">전술판에 보이는 이름·번호 고치기</button><button type="button" class="btn pf-red" data-act="pf-red">' + (pRed ? '퇴장 표시 지우기' : '🟥 퇴장 처리 (경기장에서 빼기)') + '</button>' : '';
   if (!A) return pfWait(P, 'ath') + (P.athSt === 'err' ? edit : '');   /* offline: renaming still works */
   const pos = posInfo(P.posAb, A.pos);
   const L = SS.leftFootedShots || 0, R = SS.rightFootedShots || 0;
@@ -3414,6 +3475,9 @@ document.addEventListener('click', e => {
     }
     case 'pf-retry': if (S.pf) { pfLoad(el.dataset.k, true); pfPaint(); } break;
     case 'pf-edit': if (S.pf && S.pf.team && S.pf.i >= 0) editPlayer(S.pf.team, S.pf.i); break;
+    case 'pf-red': if (S.pf && S.pf.team && S.pf.i >= 0) toggleRed(S.pf.team, S.pf.i); break;
+    case 'pl-red': { const sh = S.sh || {}; toggleRed(sh.team, sh.i); break; }
+    case 'red-undo': toggleRed(el.dataset.team, +el.dataset.i); break;
     case 'pf-open': openProfile({ id: el.dataset.id, side: el.dataset.s }); break;
     case 'shot-tap': {
       /* finger position → map units, then the nearest dot */
