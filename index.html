@@ -2255,15 +2255,17 @@ function benchCard() {
   const dot = c => `<i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${c};border:1px solid var(--line);vertical-align:-1px;margin-right:5px"></i>`;
   const blk = (name, color, subs, bench, sd) => {
     const came = new Map((subs || []).map(s => [s.onId, s.min]));
-    const subsHtml = subs && subs.length
-      ? `<ul class="list">${subs.map(s => `<li><span><b class="num">${esc(s.min || '-')}</b>&nbsp; <span class="pos">▲ ${esc(s.onJ)} ${esc(s.onNm)}</span> &nbsp;<span class="neg">▼ ${esc(s.offJ)} ${esc(s.offNm || '?')}</span></span></li>`).join('')}</ul>`
-      : '<p class="sub">아직 교체 없음</p>';
+    /* substitutions and red cards together, in match order */
+    const rows = (subs || []).map(s => ({ m: minuteVal(s.min), h: `<li><span><b class="num">${esc(s.min || '-')}</b>&nbsp; <span class="pos">▲ ${esc(s.onJ)} ${esc(s.onNm)}</span> &nbsp;<span class="neg">▼ ${esc(s.offJ)} ${esc(s.offNm || '?')}</span></span></li>` }));
+    (TB[sd === 'a' ? 'away' : 'home'] || []).forEach(p => { if (p.red) rows.push({ m: minuteVal(p.red), h: `<li><span><b class="num">${esc(/\d/.test(p.red) ? p.red : '-')}</b>&nbsp; <span class="rc" aria-label="레드카드"></span> <span class="neg">${esc(p.j || '')} ${esc(p.nm || '?')} 퇴장</span></span></li>` }); });
+    rows.sort((x, y) => x.m - y.m);
+    const subsHtml = rows.length ? `<ul class="list">${rows.map(r => r.h).join('')}</ul>` : '<p class="sub">아직 교체·퇴장 없음</p>';
     const benchHtml = bench && bench.length
       ? `<div class="bench">${bench.map(p => `<span class="bp${came.has(p.id) ? ' in' : ''}"${p.id ? ` data-act="pf-open" data-id="${esc(p.id)}" data-s="${sd}" role="button"` : ''}><b class="num">${esc(p.j)}</b> ${esc(p.nm)}${came.has(p.id) ? ` <em>▲${esc(came.get(p.id) || '')}</em>` : ''}</span>`).join('')}</div>`
       : '<p class="sub">벤치 명단은 라인업이 나오면 보여요</p>';
-    return `<div class="team-block"><div class="tb-name"><span>${dot(color)}${esc(name)}</span></div><p class="mini-h">교체</p>${subsHtml}<p class="mini-h">벤치</p>${benchHtml}</div>`;
+    return `<div class="team-block"><div class="tb-name"><span>${dot(color)}${esc(name)}</span></div><p class="mini-h">교체 · 퇴장</p>${subsHtml}<p class="mini-h">벤치</p>${benchHtml}</div>`;
   };
-  return `<section class="card"><div class="card-h"><h3>교체 · 벤치</h3><span class="src">자동${lu.at ? ' · ' + kst(lu.at).t + ' 기준' : ''}</span></div>
+  return `<section class="card"><div class="card-h"><h3>교체 · 퇴장 · 벤치</h3><span class="src">자동${lu.at ? ' · ' + kst(lu.at).t + ' 기준' : ''}</span></div>
     <p class="sub">위쪽 새로고침 버튼을 누르면 교체가 반영되고, 들어온 선수가 경기장에도 바로 바뀌어요. 벤치 선수를 누르면 선수 정보가 나와요.</p>
     ${blk(t.h, t.hc, lu.subs && lu.subs.h, lu.bench && lu.bench.h, 'h')}${blk(t.a, t.ac, lu.subs && lu.subs.a, lu.bench && lu.bench.a, 'a')}</section>`;
 }

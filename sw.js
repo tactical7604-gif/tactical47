@@ -1,5 +1,5 @@
 /* Offline support for 축구 분석 노트. The app opens without internet once it has been opened online. */
-const VERSION = 'mt-20261219';
+const VERSION = 'mt-20261219b';
 const SHELL = 'fn-shell-' + VERSION;
 const FONTS = 'fn-fonts';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './maskable-512.png', './apple-touch-icon.png'];
